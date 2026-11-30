@@ -9,10 +9,30 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import sys
+import threading
+from typing import Callable, Iterator, List, Optional
 
 RULE_WIDTH = 60
+
+_local = threading.local()  # 앱의 작업 스레드만 로그를 가로채고, 다른 스레드의 출력에는 영향을 주지 않는다
+
+
+@contextlib.contextmanager
+def capture(log: Optional[Callable[[str, str], None]] = None, lines: Optional[List[str]] = None) -> Iterator[None]:
+    """이 스레드의 출력을 터미널 대신 다른 곳으로 보낸다. (데스크톱 앱의 로그/미리보기 화면용)
+
+    log   : 진행 로그를 받을 함수 (태그, 메시지)
+    lines : 결과 출력(out/header/block)을 줄 단위로 담을 리스트
+    """
+    previous = (getattr(_local, "log", None), getattr(_local, "lines", None))
+    _local.log, _local.lines = log, lines
+    try:
+        yield
+    finally:
+        _local.log, _local.lines = previous
 
 
 def setup_stdio() -> None:
@@ -59,6 +79,12 @@ def _console_output_codepage() -> int:
 
 
 def _log(tag: str, message: str) -> None:
+    sink = getattr(_local, "log", None)
+    if sink is not None:
+        sink(tag, str(message))
+        return
+    if sys.stderr is None:  # 콘솔 없이 실행(pythonw): 쓸 곳이 없다
+        return
     lines = str(message).splitlines() or [""]
     prefix = f"[{tag}] "
     indent = " " * len(prefix)
@@ -85,11 +111,16 @@ def done(message: str) -> None:
 
 
 def out(text: str = "") -> None:
+    lines = getattr(_local, "lines", None)
+    if lines is not None:
+        lines.append(text)
+        return
     print(text, file=sys.stdout)
 
 
 def flush() -> None:
-    sys.stdout.flush()
+    if sys.stdout is not None:
+        sys.stdout.flush()
 
 
 def header(title: str) -> None:

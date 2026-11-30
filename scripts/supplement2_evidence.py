@@ -1,4 +1,4 @@
-"""보너스 과제 3(안전 모드 고도화) 증빙 자료 생성 스크립트.
+"""추가 보완 사항 2(안전 모드 고도화) 증빙 자료 생성 스크립트.
 
 가짜 민감정보가 들어 있는 샘플 저장소를 임시로 만들고, '같은 변경'을 아래 조건으로 실행해
 외부 API 로 '전송되는 내용'을 비교한다. 기본은 --dry-run 이라 API 를 호출하지 않는다(비용 0).
@@ -6,17 +6,17 @@
   0) 고도화 전 코드 (--baseline-ref 로 지정한 커밋, safe-mode ON)
   1) safe-mode OFF                    (--no-safe-mode)
   2) safe-mode ON  + 기본 정책          (고도화 후 코드, 설정 없음)
-  3) safe-mode ON  + 사용자 정책        (--safe-mode-config docs/bonus3/ai-gitgen.sample.json)
+  3) safe-mode ON  + 사용자 정책        (--safe-mode-config docs/supplement2/ai-gitgen.sample.json)
 
-결과물 (기본 위치: docs/bonus3/)
+결과물 (기본 위치: docs/supplement2/)
   EVIDENCE.md                 비교 보고서 (민감정보 노출 매트릭스, 전송량 표, 전/후 diff 요약)
   ai-gitgen.sample.json       3) 에서 쓴 사용자 정책 파일
   raw/*.txt, raw/*.diff       각 실행의 원본 출력과 전송 프롬프트 diff
 
 사용법 (ai-gitgen 폴더에서)
-  python scripts/bonus3_evidence.py                          # dry-run 비교만 (비용 0)
-  python scripts/bonus3_evidence.py --baseline-ref bef4efd   # 고도화 전 코드와도 비교
-  python scripts/bonus3_evidence.py --with-api               # 실제 AI 결과도 비교 (API 3회 호출, .env 의 키 사용)
+  python scripts/supplement2_evidence.py                          # dry-run 비교만 (비용 0)
+  python scripts/supplement2_evidence.py --baseline-ref bef4efd   # 고도화 전 코드와도 비교
+  python scripts/supplement2_evidence.py --with-api               # 실제 AI 결과도 비교 (API 3회 호출, .env 의 키 사용)
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 TOOL_DIR = Path(__file__).resolve().parent.parent
-DEFAULT_OUT = TOOL_DIR / "docs" / "bonus3"
+DEFAULT_OUT = TOOL_DIR / "docs" / "supplement2"
 
 # ---------------------------------------------------------------------------
 # 샘플 저장소 (모든 값은 가짜)
@@ -176,8 +176,8 @@ def make_sample_repo(root: Path) -> Path:
     repo = root / "sample-shop"
     repo.mkdir()
     _git(repo, "init", "-q", "-b", "main")
-    _git(repo, "config", "user.name", "bonus3")
-    _git(repo, "config", "user.email", "bonus3@example.invalid")
+    _git(repo, "config", "user.name", "supplement2")
+    _git(repo, "config", "user.email", "supplement2@example.invalid")
     _git(repo, "config", "commit.gpgsign", "false")
     for rel, content in BASE_FILES.items():
         _write(repo, rel, content)
@@ -357,9 +357,9 @@ def build_report(runs: List[Run], policy_outputs: Dict[str, str], api_runs: List
     by_key = {r.key: r for r in runs}
     out: List[str] = []
     w = out.append
-    w("# 보너스 과제 3 — 안전 모드 고도화 증빙 (자동 생성)")
+    w("# 추가 보완 사항 2 — 안전 모드 고도화 증빙 (자동 생성)")
     w("")
-    w(f"> `scripts/bonus3_evidence.py` 가 생성한 문서입니다. 직접 수정하지 말고 스크립트를 다시 실행하세요.  ")
+    w(f"> `scripts/supplement2_evidence.py` 가 생성한 문서입니다. 직접 수정하지 말고 스크립트를 다시 실행하세요.  ")
     w(f"> 생성: {meta['generated']} · 고도화 후 코드: `{meta['commit']}` · Python {meta['python']} · {meta['os']}")
     if meta.get("baseline"):
         w(f">  \n> 고도화 전 기준: `{meta['baseline']}` (이 커밋을 `git archive` 로 꺼낸 코드로 0번 조건을 실행)")
@@ -515,8 +515,8 @@ def _slug(text: str) -> str:
 
 # ---------------------------------------------------------------------------
 def main() -> int:
-    parser = argparse.ArgumentParser(description="보너스 과제 3 증빙 자료 생성")
-    parser.add_argument("--out", default=str(DEFAULT_OUT), help="결과 폴더 (기본: docs/bonus3)")
+    parser = argparse.ArgumentParser(description="추가 보완 사항 2 증빙 자료 생성")
+    parser.add_argument("--out", default=str(DEFAULT_OUT), help="결과 폴더 (기본: docs/supplement2)")
     parser.add_argument("--baseline-ref", help="고도화 전 코드의 커밋/브랜치 (예: bef4efd). 지정하면 0) 조건을 추가")
     parser.add_argument("--with-api", action="store_true", help="실제 API 로 OFF/기본/사용자 정책 결과도 생성 (3회 호출)")
     parser.add_argument("--keep-sample", action="store_true", help="임시 샘플 저장소를 지우지 않고 경로를 출력")
@@ -538,7 +538,7 @@ def main() -> int:
     except ValueError:  # 다른 드라이브
         rel_policy = policy_file.name
 
-    tmp = Path(tempfile.mkdtemp(prefix="bonus3_"))
+    tmp = Path(tempfile.mkdtemp(prefix="supplement2_"))
     global GIT_ENV
     GIT_ENV = make_isolated_env(tmp)
     try:

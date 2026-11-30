@@ -1,4 +1,6 @@
-# 보너스 과제 2 — 커밋/PR 템플릿 커스터마이징
+# 추가 보완 사항 1 — 커밋/PR 템플릿 커스터마이징
+
+> 명칭 안내: 과제 지침이 바뀌어 '보너스 과제 2'가 **'추가 보완 사항 1'** 이 되었습니다. 문서·스크립트 이름만 바꿨고 실행 원본(`raw/`)은 그대로입니다.
 
 > **과제 요구**: 이전 미션 저장소의 커밋/PR 스타일을 분석해 "팀 컨벤션"을 정의하고(prefix 규칙, scope 사용 여부, PR 템플릿 섹션/톤/체크리스트), 도구에 컨벤션을 반영하는 방법을 1가지 이상 구현한다(설정 파일 / `--convention` 옵션 / 프롬프트 템플릿 교체).
 > **제출(증빙)**: 컨벤션 문서(README 섹션) + 컨벤션 적용 전/후 생성 결과 비교 1회 이상
@@ -8,11 +10,11 @@
 | 문서 | 내용 |
 |---|---|
 | 이 문서 | 제출용 요약: 분석 근거, 정의한 컨벤션, 구현, 전/후 비교 결과 |
-| [../../README.md 6장](../../README.md#6-팀-커밋pr-컨벤션-보너스-2) | 컨벤션 문서 (README 섹션) |
+| [../../README.md 6장](../../README.md#6-팀-커밋pr-컨벤션-추가-보완-사항-1) | 컨벤션 문서 (README 섹션) |
 | [EVIDENCE.md](EVIDENCE.md) | 스크립트가 자동 생성한 상세 증빙: 분석 통계, 컨벤션 출력, 전/후 생성 결과 전문, 채점표, 토큰/비용 |
 | [raw/](raw/) | 각 실행의 원본 출력(stdout+stderr)과 `convention --convention b2-2` 출력 |
 | [../../conventions/b2-2.json](../../conventions/b2-2.json) | 정의한 B2-2 팀 컨벤션 (프리셋) |
-| [../../scripts/bonus2_evidence.py](../../scripts/bonus2_evidence.py) | 증빙 생성 스크립트 (누구나 같은 절차로 재현 가능) |
+| [../../scripts/supplement1_evidence.py](../../scripts/supplement1_evidence.py) | 증빙 생성 스크립트 (누구나 같은 절차로 재현 가능) |
 
 ---
 
@@ -78,7 +80,7 @@ python main.py commit --convention default         # 설정 파일이 있어도 
 | 검증 | `formatter.validate_*_conv` | 제목 형식·길이·금지 제목, 섹션 순서·항목 수, 이슈 번호, 체크리스트 개수, 브랜치 이름 |
 
 - 잘못된 설정은 API 호출 전에 원인과 함께 거부합니다(종료 코드 2).
-- **기본 컨벤션의 프롬프트·스키마·출력은 보너스 2 이전과 한 글자도 같습니다** — 기존 사용자는 영향이 없습니다(테스트로 확인).
+- **기본 컨벤션의 프롬프트·스키마·출력은 추가 보완 사항 1 이전과 한 글자도 같습니다** — 기존 사용자는 영향이 없습니다(테스트로 확인).
 
 ## 5. 적용 전/후 생성 결과 비교
 
@@ -124,13 +126,13 @@ B2-2 에 실제로 있었던 변경 3건을 그 시점 상태로 재현해 **같
 
 ```bash
 # 실제 API 로 다시 생성 (6회 호출, .env 의 API Key 사용)
-python scripts/bonus2_evidence.py
+python scripts/supplement1_evidence.py
 
 # API 없이 분석 + dry-run 만 (스크립트 점검용, 비용 0, 결과는 임시 폴더에 — 이 폴더를 덮어쓰지 않음)
-python scripts/bonus2_evidence.py --skip-api
+python scripts/supplement1_evidence.py --skip-api
 
 # API 재호출 없이 기존 raw/ 결과로 보고서만 다시 생성
-python scripts/bonus2_evidence.py --reuse-raw
+python scripts/supplement1_evidence.py --reuse-raw
 ```
 
 스크립트는 B2-2 를 임시 폴더에 clone 해서 ① 커밋·PR 통계를 다시 계산하고 ② 비교 대상 커밋의 부모로 이동해 그 커밋의 변경을 스테이징하거나(커밋), 머지 직전 브랜치를 만들어(PR) 같은 diff 로 `--convention default` 와 `--convention b2-2` 를 실행합니다. 채점은 도구의 검증 함수가 아니라 팀 문서에서 뽑은 기준으로 스크립트가 따로 합니다.
@@ -147,7 +149,7 @@ python scripts/bonus2_evidence.py --reuse-raw
 
 - 컨벤션 불러오기: 프리셋, 파일 경로, 프로젝트 `.ai-gitgen.json` 자동 적용, `--convention default` 우선, 없는 이름, 섹션 밖 항목(섹션이 있어도), 틀린 섹션 이름
 - 설정 검증: 알 수 없는 항목(중첩 포함), 형식의 자리표시자(누락·중복·`{ticket}`·`({scope})` 아닌 scope), scope 불일치, 범위 밖 숫자, 중복 섹션 key·heading, 빈 체크리스트, 줄바꿈이 섞인 타입, 팀 형식과 다른 예시
-- **하위 호환**: 기본 컨벤션의 프롬프트·스키마가 보너스 2 이전 코드의 sha256 과 같은지, 조립·검증 결과가 이전 코드의 결과와 같은지(이전 값을 테스트에 고정)
+- **하위 호환**: 기본 컨벤션의 프롬프트·스키마가 추가 보완 사항 1 이전 코드의 sha256 과 같은지, 조립·검증 결과가 이전 코드의 결과와 같은지(이전 값을 테스트에 고정)
 - 팀 프롬프트·스키마(타입 enum, scope 제거, 섹션 key, 프롬프트와 스키마의 필드 일치)
 - 팀 형식 조립·검증: 제목 형식, 중복 머리말 제거(`[fix] [fix] …`), 금지 제목(커밋·PR, `:` 없는 형식 포함), scope 를 쓰는 팀의 PR 제목, 빈 제목 경고, 줄인 본문·섹션 `[보정]`, 문장 본문, 섹션 순서, `Closes #N`, 체크리스트
 - CLI: 프리셋 적용, `pr --issue` + 브랜치 이름 OK/경고, 설정 파일 자동 적용과 `default` 우선, 잘못된 설정 종료 코드 2, `--issue` 경고, `convention` 명령, dry-run 의 팀 응답 스키마 표시

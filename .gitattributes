@@ -1,0 +1,2 @@
+# cmd 는 LF 로 된 .bat 을 잘못 읽을 수 있으므로 항상 CRLF 로 받는다
+*.bat text eol=crlf
