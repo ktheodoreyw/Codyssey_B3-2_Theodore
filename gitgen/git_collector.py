@@ -35,6 +35,10 @@ LOCKFILE_NAMES = {
 }
 
 
+# 콘솔 없이 실행되는 앱(pythonw)에서 git 을 부를 때 검은 콘솔 창이 깜박이지 않게 한다. (Windows 전용, 그 외 0)
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
 class GitError(Exception):
     """git 실행 실패 또는 사용할 수 없는 저장소 상태."""
 
@@ -164,6 +168,7 @@ def run_git(args: Sequence[str], cwd: Optional[str] = None) -> str:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             timeout=config.GIT_TIMEOUT,
+            creationflags=_NO_WINDOW,
         )
     except FileNotFoundError as exc:
         raise GitError("git 명령을 찾을 수 없습니다. Git 이 설치되어 있고 PATH 에 등록되어 있는지 확인하세요.") from exc

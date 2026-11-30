@@ -10,6 +10,8 @@
   commit : 커밋 메시지
   pr     : PR 제목/본문 초안
   all    : 변경 요약 + 커밋 메시지 + PR 초안 (API 1회 호출)
+
+[1]~[5] 의 계산은 generate() 가, 터미널 출력은 run() 이 맡는다.
 """
 
 from __future__ import annotations
@@ -18,7 +20,8 @@ import argparse
 import json
 import math
 import os
-from typing import Dict, List, Optional, Sequence, Tuple
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Sequence, Tuple, Type
 
 from . import __version__, config, console
 from .ai_client import (
@@ -110,8 +113,9 @@ def _positive_float(value: str) -> float:
     return v
 
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+def build_parser(parser_class: Type[argparse.ArgumentParser] = argparse.ArgumentParser) -> argparse.ArgumentParser:
+    """명령행 옵션 정의. 앱은 오류를 예외로 받는 parser_class 를 넘겨 CLI 와 같은 검사 규칙을 쓴다."""
+    parser = parser_class(
         prog="python main.py",
         description="Git 변경 사항(git status / git diff)을 Claude API 로 분석해 커밋 메시지와 PR 초안을 생성합니다.",
         epilog="예) python main.py commit --temperature 0.3   |   python main.py pr --base main   |   python main.py all",
@@ -189,7 +193,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="내용을 보내지 않을 파일 패턴. 여러 번 지정 가능. 예) --exclude-file \"*.sql\"",
     )
 
-    # 팀 컨벤션 옵션: commit / pr / all / convention 공통 (보너스 2)
+    # 팀 컨벤션 옵션: commit / pr / all / convention 공통 (추가 보완 사항 1)
     conv_opts = argparse.ArgumentParser(add_help=False)
     conv = conv_opts.add_argument_group("팀 컨벤션 옵션 (설정 파일 .ai-gitgen.json 의 convention 보다 우선)")
     conv.add_argument(
@@ -276,6 +280,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except GitError as exc:
         console.error(str(exc))
         return EXIT_ERROR
+    except ApiKeyError as exc:
+        console.error(str(exc))
+        return EXIT_ERROR
     except AIClientError as exc:
         console.error(exc.describe())
         return EXIT_ERROR
@@ -287,9 +294,59 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return EXIT_ERROR
 
 
+class ApiKeyError(Exception):
+    """API Key 가 없거나 형식이 잘못되어 API 를 호출할 수 없을 때."""
+
+
+@dataclass
+class Outcome:
+    """generate() 의 결과. CLI 는 터미널에, 앱은 창에 보여 준다."""
+
+    kind: str
+    status: GitStatus
+    diff: DiffResult
+    convention: Convention
+    prepared: List[PreparedFile] = field(default_factory=list)
+    report: Optional[SafeModeReport] = None
+    payload: dict = field(default_factory=dict)
+    user_prompt: str = ""
+    response: Optional[AIResponse] = None  # dry-run 이거나 변경이 없으면 None
+    summary: str = ""
+    texts: Dict[str, str] = field(default_factory=dict)  # {구획 제목: 텍스트}
+    checks: List[Check] = field(default_factory=list)
+
+    @property
+    def no_changes(self) -> bool:
+        return self.diff.is_empty
+
+
 def run(args: argparse.Namespace) -> int:
+    """commit / pr / all: generate() 를 실행하고 결과를 터미널에 구획을 나눠 출력한다."""
+    outcome = generate(args)
+    if outcome.no_changes:
+        return EXIT_OK
+    if args.dry_run:
+        console.out()
+        console.header("요청 미리보기 (dry-run)")
+        print_request(outcome.payload, outcome.user_prompt, outcome.convention)
+        console.done("dry-run 완료: API 를 호출하지 않았습니다. (AI API 호출 횟수: 0회)")
+        return EXIT_OK
+
+    console.done(f"{KIND_LABEL[outcome.kind]} 생성 완료")
+    if args.plain and outcome.kind == "all":
+        # 커밋 메시지와 PR 초안이 섞여 보이지 않도록 최소한의 머리글만 붙인다.
+        console.out("\n\n".join(f"[{title}]\n{body}" for title, body in outcome.texts.items()))
+    elif args.plain:
+        console.out("\n\n".join(outcome.texts.values()))
+    else:
+        _print_result(outcome)
+    console.flush()
+    return EXIT_OK
+
+
+def generate(args: argparse.Namespace) -> Outcome:
+    """옵션대로 [1]~[5] 를 실행하고 결과를 돌려준다. 진행 로그는 console 로 남긴다."""
     kind: str = args.command
-    label = KIND_LABEL[kind]
 
     # [1] API Key: .env 파일 → 환경변수 → API Key -------------------------------
     env = load_env_file()
@@ -305,27 +362,25 @@ def run(args: argparse.Namespace) -> int:
                 where = f".env 파일은 찾았지만 API Key 항목이 없습니다: {env.path}"
             else:
                 where = f".env 파일이 없습니다: {env.path}"
-            console.error(
+            raise ApiKeyError(
                 f"AI API Key 환경변수가 설정되지 않았습니다. ({names})\n"
                 f"{where}\n"
                 f"방법 1) .env 파일(권장): ai-gitgen 폴더({config.PROJECT_DIR})에서 cp .env.example .env 후 "
                 f"{config.API_KEY_ENV_VARS[0]}=YOUR_KEY 의 YOUR_KEY 를 실제 키로 수정\n"
                 f'방법 2) 환경변수 직접 설정: export {config.API_KEY_ENV_VARS[0]}="YOUR_KEY"'
             )
-            return EXIT_ERROR
         problem = api_key_problem(api_key)
         if problem:
-            console.error(
+            raise ApiKeyError(
                 f"{problem} ({names})\n"
                 ".env 파일(또는 환경변수)의 키를 공백/줄바꿈/특수문자 없이 다시 복사해 설정하세요."
             )
-            return EXIT_ERROR
 
     # safe-mode 정책: 기본값 ← .ai-gitgen.json ← CLI 옵션 (잘못된 설정은 여기서 바로 알린다)
     policy = _load_policy(args)
     if not args.safe_mode and not policy.is_default():
         console.warn("safe-mode 가 꺼져 있어 safe-mode 정책(설정 파일/정책 옵션)은 적용되지 않습니다.")
-    # 팀 컨벤션: --convention ← .ai-gitgen.json 의 convention ← 기본 (보너스 2)
+    # 팀 컨벤션: --convention ← .ai-gitgen.json 의 convention ← 기본 (추가 보완 사항 1)
     convention = load_convention(args.convention)
     if not convention.is_default:
         console.info(f"팀 컨벤션: {convention.name} ({convention.source})")
@@ -347,6 +402,7 @@ def run(args: argparse.Namespace) -> int:
     )
 
     diff = _select_diff(kind, status, getattr(args, "base", None))
+    outcome = Outcome(kind=kind, status=status, diff=diff, convention=convention)
     if diff.is_empty:
         if status.untracked:
             console.warn(
@@ -354,7 +410,7 @@ def run(args: argparse.Namespace) -> int:
                 "`git add <파일>` 로 스테이징한 뒤 다시 실행하면 새 파일 내용까지 분석합니다."
             )
         console.info(f"변경 사항이 없습니다. {KIND_OBJECT[kind]} 생성하지 않고 종료합니다.")
-        return EXIT_OK
+        return outcome
 
     console.info(
         f"Git diff 수집 완료: {diff.total_lines}줄, {len(diff.files)}개 파일 (+{diff.additions}/-{diff.deletions}) "
@@ -413,10 +469,10 @@ def run(args: argparse.Namespace) -> int:
         schema=schema_for(kind, convention),
     )
 
+    outcome.prepared, outcome.report = prepared, report
+    outcome.payload, outcome.user_prompt = payload, user_prompt
     if args.dry_run:
-        _print_dry_run(payload, user_prompt, convention)
-        console.done("dry-run 완료: API 를 호출하지 않았습니다. (AI API 호출 횟수: 0회)")
-        return EXIT_OK
+        return outcome
 
     console.info(
         f"AI API 요청 중... (model={args.model}, temperature={_fmt_opt(temperature)}, "
@@ -436,7 +492,7 @@ def run(args: argparse.Namespace) -> int:
         raise
     _log_usage(resp)
 
-    # [5] 검증/후처리 + 출력 -------------------------------------------------------
+    # [5] 검증/후처리 -------------------------------------------------------------
     data = resp.data
     output_checks: List[Check] = []
     if args.safe_mode:
@@ -447,22 +503,21 @@ def run(args: argparse.Namespace) -> int:
 
     summary, texts, checks = _build_outputs(kind, data, [f.path for f in diff.files], convention, issue)
     checks.extend(output_checks)
-    branch_ok = convention.branch_ok(status.branch)
-    if branch_ok is True:
-        checks.append(Check(OK, f"브랜치 이름 '{status.branch}' 이(가) 팀 규칙과 일치"))
-    elif branch_ok is False:
-        checks.append(Check(WARN, f"브랜치 이름 '{status.branch}' 이(가) 팀 규칙({convention.branch_pattern})과 다름"))
+    checks.extend(branch_checks(convention, status.branch))
 
-    console.done(f"{label} 생성 완료")
-    if args.plain and kind == "all":
-        # 커밋 메시지와 PR 초안이 섞여 보이지 않도록 최소한의 머리글만 붙인다.
-        console.out("\n\n".join(f"[{title}]\n{body}" for title, body in texts.items()))
-    elif args.plain:
-        console.out("\n\n".join(texts.values()))
-    else:
-        _print_result(status, diff, prepared, summary, texts, checks)
-    console.flush()
-    return EXIT_OK
+    outcome.response = resp
+    outcome.summary, outcome.texts, outcome.checks = summary, texts, checks
+    return outcome
+
+
+def branch_checks(convention: Convention, branch: str) -> List[Check]:
+    """팀 컨벤션에 브랜치 이름 규칙이 있을 때만 검사 결과를 돌려준다."""
+    ok = convention.branch_ok(branch)
+    if ok is None:
+        return []
+    if ok:
+        return [Check(OK, f"브랜치 이름 '{branch}' 이(가) 팀 규칙과 일치")]
+    return [Check(WARN, f"브랜치 이름 '{branch}' 이(가) 팀 규칙({convention.branch_pattern})과 다름")]
 
 
 def _select_diff(kind: str, status: GitStatus, base: Optional[str]) -> DiffResult:
@@ -484,7 +539,7 @@ def _build_outputs(
 ) -> Tuple[str, Dict[str, str], List[Check]]:
     """AI 응답(JSON)을 검증·후처리해 (요약, {구획 제목: 텍스트}, 검증 결과)로 만든다.
 
-    팀 컨벤션이 있으면 그 컨벤션의 형식·템플릿으로 조립하고 검증한다(보너스 2).
+    팀 컨벤션이 있으면 그 컨벤션의 형식·템플릿으로 조립하고 검증한다(추가 보완 사항 1).
     """
     texts: Dict[str, str] = {}
     checks: List[Check] = []
@@ -714,26 +769,20 @@ def _print_summary(status: GitStatus, diff: DiffResult, prepared: List[PreparedF
     console.out()
 
 
-def _print_result(
-    status: GitStatus,
-    diff: DiffResult,
-    prepared: List[PreparedFile],
-    summary: str,
-    texts: Dict[str, str],
-    checks: List[Check],
-) -> None:
+def _print_result(outcome: Outcome) -> None:
     console.out()
-    _print_summary(status, diff, prepared, summary)
-    for title, body in texts.items():
+    _print_summary(outcome.status, outcome.diff, outcome.prepared, outcome.summary)
+    for title, body in outcome.texts.items():
         console.block(title, body)
         console.out()
     console.header("검증 결과")
-    for check in checks:
+    for check in outcome.checks:
         console.out(f"[{check.level}] {check.message}")
     console.out("※ 생성된 문구는 초안입니다. 내용을 검토한 뒤 적용하세요.")
 
 
-def _print_dry_run(payload: dict, user_prompt: str, convention: Optional[Convention] = None) -> None:
+def print_request(payload: dict, user_prompt: str, convention: Optional[Convention] = None) -> None:
+    """외부 API 로 보내는 파라미터·프롬프트(·팀 스키마)를 구획을 나눠 출력한다."""
     params = {k: v for k, v in payload.items() if k not in ("system", "messages", "output_config")}
     output_config = dict(payload.get("output_config") or {})
     team_schema = None
@@ -745,8 +794,6 @@ def _print_dry_run(payload: dict, user_prompt: str, convention: Optional[Convent
         else:
             output_config["format"] = "json_schema (prompts.py 의 COMMIT_SCHEMA / PR_SCHEMA / ALL_SCHEMA)"
     params["output_config"] = output_config
-    console.out()
-    console.header("요청 미리보기 (dry-run)")
     console.block("Request Parameters", json.dumps(params, ensure_ascii=False, indent=2))
     console.out()
     console.block("System Prompt", payload["system"])
