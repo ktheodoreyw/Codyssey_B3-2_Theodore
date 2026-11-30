@@ -10,8 +10,9 @@
   commit : 커밋 메시지
   pr     : PR 제목/본문 초안
   all    : 변경 요약 + 커밋 메시지 + PR 초안 (API 1회 호출)
+  app    : 위 기능을 창에서 쓰는 데스크톱 앱 (gitgen/app, 같은 generate() 를 사용)
 
-[1]~[5] 의 계산은 generate() 가, 터미널 출력은 run() 이 맡는다.
+[1]~[5] 의 계산은 generate() 가, 터미널 출력은 run() 이 맡는다. 앱은 generate() 의 결과를 창에 보여 준다.
 """
 
 from __future__ import annotations
@@ -210,7 +211,7 @@ def build_parser(parser_class: Type[argparse.ArgumentParser] = argparse.Argument
         help="PR 본문 '관련 이슈' 에 넣을 이슈 번호 (예: --issue 26 → Closes #26)",
     )
 
-    sub = parser.add_subparsers(dest="command", metavar="{commit,pr,all,policy,convention}")
+    sub = parser.add_subparsers(dest="command", metavar="{commit,pr,all,policy,convention,app}")
     sub.add_parser(
         "commit",
         parents=[common, policy_opts, conv_opts],
@@ -252,6 +253,17 @@ def build_parser(parser_class: Type[argparse.ArgumentParser] = argparse.Argument
         ),
     )
     all_.add_argument("--base", help="작업 트리 변경이 없을 때 비교할 기준 브랜치 (기본: main → master)")
+    app_cmd = sub.add_parser(
+        "app",
+        help="데스크톱 앱(창) 실행",
+        description="프로젝트 폴더 선택·옵션 설정·초안 검토를 창에서 하는 데스크톱 앱을 엽니다. (웹 화면 아님, 추가 설치 없음)",
+    )
+    app_cmd.add_argument("--project", metavar="DIR", help="처음에 열 프로젝트 폴더 (기본: 현재 폴더 → 최근에 연 폴더)")
+    app_cmd.add_argument(
+        "--install-shortcut",
+        action="store_true",
+        help="앱을 여는 바로가기를 바탕화면에 만들고 종료 (Windows)",
+    )
     return parser
 
 
@@ -270,6 +282,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return run_policy(args)
         if args.command == "convention":
             return run_convention(args)
+        if args.command == "app":
+            return run_app(args)
         return run(args)
     except PolicyError as exc:
         console.error(f"safe-mode 정책 설정 오류: {exc}")
@@ -342,6 +356,13 @@ def run(args: argparse.Namespace) -> int:
         _print_result(outcome)
     console.flush()
     return EXIT_OK
+
+
+def run_app(args: argparse.Namespace) -> int:
+    """`python main.py app`: 데스크톱 앱을 연다. (tkinter 는 앱을 열 때만 불러온다)"""
+    from .app import launch
+
+    return launch(project=args.project, install_shortcut=args.install_shortcut)
 
 
 def generate(args: argparse.Namespace) -> Outcome:
