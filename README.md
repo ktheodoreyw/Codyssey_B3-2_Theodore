@@ -1,11 +1,12 @@
 # ai-gitgen — 내가 고친 코드 설명을 AI가 대신 써주는 도우미
 
-`git status` / `git diff` 로 수집한 변경 사항을 Claude API(REST)에 보내 **커밋 메시지**와 **Pull Request 제목/본문 초안**을 만들어 터미널에 출력하는 Python CLI 입니다.
+`git status` / `git diff` 로 수집한 변경 사항을 Claude API(REST)에 보내 **커밋 메시지**와 **Pull Request 제목/본문 초안**을 만들어 터미널에 출력하는 Python CLI 입니다. 같은 기능을 창에서 쓰는 **데스크톱 앱**도 들어 있습니다([7장](#7-앱으로-사용하기-추가-보완-사항-3)).
 
 ```
 python main.py commit   →  변경 요약 + 커밋 메시지(제목 1줄 + 불릿 본문) + 검증 결과
 python main.py pr       →  변경 요약 + PR 제목 + PR 본문(Why / What / How to Test) + 검증 결과
 python main.py all      →  변경 요약 + 커밋 메시지 + PR 초안을 한 번에 (API 1회 호출)
+python main.py app      →  위 기능을 창에서 사용 (Windows 는 ai-gitgen.bat 더블클릭)
 ```
 
 API 를 호출하는 데서 끝나지 않고 **입력(프롬프트·컨텍스트) 설계 → 구조화 출력 → 규칙 검증·후처리**로 결과 품질을 코드에서 직접 제어합니다.
@@ -18,20 +19,71 @@ API 를 호출하는 데서 끝나지 않고 **입력(프롬프트·컨텍스트
 
 ## 목차
 
+- [과제 요구사항 대응](#과제-요구사항-대응)
+
 1. [설치](#1-설치)
 2. [환경변수(API Key) 설정 — .env](#2-환경변수api-key-설정)
 3. [사용법](#3-사용법)
 4. [출력 예시](#4-출력-예시)
-5. [민감정보 대응 (safe-mode)](#5-민감정보-대응-safe-mode)
-6. [팀 커밋/PR 컨벤션 (보너스 2)](#6-팀-커밋pr-컨벤션-보너스-2)
-7. [비용과 요청 횟수](#7-비용과-요청-횟수)
-8. [API 파라미터와 모델 선택](#8-api-파라미터와-모델-선택)
-9. [REST API 연동 흐름](#9-rest-api-연동-흐름-요청--응답--예외)
-10. [프롬프트 설계](#10-프롬프트-설계)
-11. [출력 검증 규칙](#11-출력-검증-규칙-후처리)
-12. [프로젝트 구조](#12-프로젝트-구조)
-13. [테스트](#13-테스트)
-14. [주의사항](#14-주의사항)
+5. [민감정보 대응 (safe-mode, 추가 보완 사항 2)](#5-민감정보-대응-safe-mode-추가-보완-사항-2)
+6. [팀 커밋/PR 컨벤션 (추가 보완 사항 1)](#6-팀-커밋pr-컨벤션-추가-보완-사항-1)
+7. [앱으로 사용하기 (추가 보완 사항 3)](#7-앱으로-사용하기-추가-보완-사항-3)
+8. [비용과 요청 횟수](#8-비용과-요청-횟수)
+9. [API 파라미터와 모델 선택](#9-api-파라미터와-모델-선택)
+10. [REST API 연동 흐름](#10-rest-api-연동-흐름-요청--응답--예외)
+11. [프롬프트 설계](#11-프롬프트-설계)
+12. [출력 검증 규칙](#12-출력-검증-규칙-후처리)
+13. [프로젝트 구조](#13-프로젝트-구조)
+14. [테스트](#14-테스트)
+15. [주의사항](#15-주의사항)
+
+---
+
+## 과제 요구사항 대응
+
+과제 지침의 항목 번호 순서입니다.
+
+### 4. 기능 요구 사항
+
+| 지침 | 구현 | 설명 위치 |
+|---|---|---|
+| 4-1. Git 변경 사항 수집 | `git status` / `git diff` 결과 수집, 루트 디렉토리 확인, 변경이 없으면 `변경 사항이 없습니다` 출력 후 종료 | [3장](#어떤-diff-를-분석하나요), [4장](#변경-사항이-없을-때) |
+| 4-2. AI API 연동 | API Key 는 환경변수로만 읽음, 실패 시 원인 출력, `--model` `--temperature` `--max-tokens` 옵션과 기본값 | [2장](#2-환경변수api-key-설정), [9장](#9-api-파라미터와-모델-선택), [10장](#10-rest-api-연동-흐름-요청--응답--예외) |
+| 4-3. 커밋 메시지 자동 생성 | `commit` 명령: 제목 1줄 + 변경 파일·핵심 변경 불릿 | [3장](#3-사용법), [4장](#커밋-메시지--python-mainpy-commit) |
+| 4-4. PR 제목/본문 자동 생성 | `pr` 명령: 제목 1줄 + Why / What / How to Test, 섹션마다 불릿 1개 이상 | [3장](#3-사용법), [4장](#pr-초안--python-mainpy-pr) |
+| 4-5. 출력 형식 검증 및 다듬기 | 커밋 제목 50자 권장(최대 72자), PR 제목 최대 80자, 필수 섹션·불릿 검사 후 **후처리**, 구획을 나눠 출력 | [12장](#12-출력-검증-규칙-후처리) |
+| 4-6. 리포지토리 및 문서화 | 설치·실행, API Key 설정, 명령 예시, 출력 예시, 민감정보 대응, 비용/요청 횟수 | [1](#1-설치)~[5장](#5-민감정보-대응-safe-mode-추가-보완-사항-2), [8장](#8-비용과-요청-횟수) |
+
+### 5. 추가 보완 사항
+
+| 지침 | 상태 | 구현 | 제출(증빙) |
+|---|---|---|---|
+| 1. 커밋/PR 템플릿 커스터마이징 | 완료 | 이전 미션 B2-2 분석 → 팀 컨벤션 정의, `--convention` 옵션·설정 파일·프롬프트 템플릿 교체 | [6장](#6-팀-커밋pr-컨벤션-추가-보완-사항-1)(컨벤션 문서), [docs/supplement1](docs/supplement1/README.md)(적용 전/후 비교) |
+| 2. 안전 모드 고도화 | 완료 | 정규식 마스킹 규칙 추가, diff 전송 한도(파일/줄) 조정 | [5장](#5-민감정보-대응-safe-mode-추가-보완-사항-2)(숫자 기준), [docs/supplement2](docs/supplement2/README.md)(ON/OFF 비교) |
+| 3. 앱으로 사용할 수 있게끔 제작하기 | 완료 | tkinter 데스크톱 앱 (`python main.py app`, `ai-gitgen.bat`, 바탕화면 바로가기) | [7장](#7-앱으로-사용하기-추가-보완-사항-3), [docs/supplement3](docs/supplement3/README.md) |
+| 4. 실제 리포지토리에 적용하여 PR 1건 완성하기 | **예정** | 앱 완성 후 마지막 테스트로 진행 | PR 링크, "AI 초안 → 최종 PR" 변경점 요약 (아직 없음) |
+
+### 6. 개발 환경 · 7. 제약 사항
+
+| 지침 | 지킨 방법 |
+|---|---|
+| Python 3.10 이상 | 3.10 문법만 사용 (개발·테스트는 3.14) |
+| 웹 화면 없이, 터미널에서 실행되는 프로그램 | 기본은 터미널 CLI. 앱도 브라우저·웹 서버 없이 터미널 명령(`python main.py app`)으로 여는 tkinter 창 |
+| API Key 는 환경변수로만, 하드코딩 금지 | 환경변수에서만 읽음. 앱에서 입력한 키도 `.env` → 환경변수 순서로만 사용 |
+| 1회 실행 시 요청 1~2회, 호출 횟수 로그 | `commit`/`pr`/`all` 모두 1회 호출, 일시적 오류만 1회 재시도(최대 2회), `AI API 호출 횟수` 출력 |
+| Git 연동은 `git status`, `git diff` 로 제한 | 두 명령만 실행 (앱 포함) |
+| 초안 출력까지, `git push`·PR 생성 미구현 | 커밋·push·PR 생성 기능 없음 (앱도 복사·파일 저장까지) |
+| 민감정보 대응 옵션 | `safe-mode` 기본 켜짐: (A) 패턴 마스킹 + (B) 최대 10개 파일·200줄 전송 |
+
+### 3. 과제 목표별로 읽을 곳
+
+| 목표 | 설명 위치 |
+|---|---|
+| 1. REST API 요청·응답·예외 흐름 | [10장](#10-rest-api-연동-흐름-요청--응답--예외) |
+| 2. `temperature`, `max_tokens` 의 영향 | [9장](#파라미터가-결과에-주는-영향-실측) |
+| 3. Git 명령 결과를 입력으로 연결하는 방식 | [3장](#어떤-diff-를-분석하나요), [13장](#13-프로젝트-구조) |
+| 4. 양식과 변경 맥락을 담은 프롬프트 구성 | [11장](#11-프롬프트-설계), [6장](#도구-안에서-컨벤션이-반영되는-곳) |
+| 5. 생성 결과를 검증하고 다듬는 이유와 방법 | [12장](#12-출력-검증-규칙-후처리) |
 
 ---
 
@@ -45,9 +97,11 @@ cd ai-gitgen
 pip install -r requirements.txt      # 외부 의존성: requests(HTTP 호출), python-dotenv(.env 읽기)
 cp .env.example .env                 # API Key 설정 파일 만들기 → 2장 참고
 python main.py --help                # 설치 확인
+python main.py app                   # 데스크톱 앱 열기 → 7장 참고
 ```
 
 > Windows 에서 `python` 명령이 없다고 나오면 `py` 를 사용하세요. (예: `py main.py commit`, `py -m pip install -r requirements.txt`)
+> 터미널이 익숙하지 않다면 clone 한 폴더의 `ai-gitgen.bat` 을 더블클릭하세요. 필요한 패키지를 확인하고 앱을 엽니다([7장](#7-앱으로-사용하기-추가-보완-사항-3)).
 
 가상환경을 쓰려면:
 
@@ -100,6 +154,8 @@ ANTHROPIC_API_KEY=sk-ant-...
 | Git 관리 | `.gitignore` 의 `.env*` 규칙으로 `.env` 와 그 복사본(`.env.bak`, `.env~`, `.env copy` 등)은 **커밋되지 않습니다**. 저장소에는 예시 파일 `.env.example`(값: `YOUR_KEY`)만 올라갑니다 |
 | 파일 형식 | `KEY=값`, `KEY="값"`, `export KEY=값`, `# 주석` 모두 가능. UTF-8 로 저장 (메모장의 BOM 도 처리) |
 | 예시 값 검사 | `YOUR_KEY` 를 바꾸지 않고 실행하면 API 를 호출하기 전에 알려 줍니다 |
+
+앱을 쓴다면 파일을 직접 고치지 않고 `API Key 설정` 창에서 저장해도 됩니다(같은 `.env` 파일에 저장).
 
 ### 방법 2) OS 환경변수 직접 설정
 
@@ -158,6 +214,9 @@ python main.py commit --max-files 5 --max-lines 120 --mask-pattern "EMPLOYEE_ID=
 # 팀 컨벤션 보기 / 적용하기 (6장 참고)
 python main.py convention --convention b2-2
 python main.py pr --convention b2-2 --issue 26
+
+# 위 기능을 창에서 사용 (7장 참고)
+python main.py app
 ```
 
 ### 어떤 diff 를 분석하나요?
@@ -181,7 +240,7 @@ python main.py pr --convention b2-2 --issue 26
 | `--max-tokens` | `2048` | 응답 최대 토큰 수 (출력 길이·비용 상한) |
 | `--effort` | `medium` | `low` / `medium` / `high` / `max`. 모델이 응답에 들이는 노력(토큰 사용량) |
 | `--timeout` | `120` | API 응답 대기 시간(초) |
-| `--safe-mode` / `--no-safe-mode` | 켜짐 | 민감정보 마스킹 + 민감 파일 제외 + 전송량 제한 ([5장](#5-민감정보-대응-safe-mode)) |
+| `--safe-mode` / `--no-safe-mode` | 켜짐 | 민감정보 마스킹 + 민감 파일 제외 + 전송량 제한 ([5장](#5-민감정보-대응-safe-mode-추가-보완-사항-2)) |
 | `-c`, `--context` | 없음 | 변경 이유/요구사항 등 AI 에게 줄 추가 맥락 |
 | `--dry-run` | 꺼짐 | API 호출 없이 전송될 요청 파라미터와 프롬프트만 출력 |
 | `--plain` | 꺼짐 | 구획/검증 결과 없이 결과 텍스트만 출력 (파일 저장·파이프용) |
@@ -202,7 +261,7 @@ python main.py pr --convention b2-2 --issue 26
 
 ### 팀 컨벤션 옵션 (commit / pr / all / convention)
 
-설정 파일(`.ai-gitgen.json` 의 `convention`)보다 우선합니다. 자세한 내용은 [6장](#6-팀-커밋pr-컨벤션-보너스-2)을 참고하세요.
+설정 파일(`.ai-gitgen.json` 의 `convention`)보다 우선합니다. 자세한 내용은 [6장](#6-팀-커밋pr-컨벤션-추가-보완-사항-1)을 참고하세요.
 
 | 옵션 | 기본값 | 설명 |
 |---|---|---|
@@ -225,7 +284,7 @@ git commit -e -F commit_msg.txt                  # -e: 커밋 전에 에디터�
 | 코드 | 의미 |
 |---|---|
 | 0 | 성공, 또는 변경 사항이 없어 정상 종료 |
-| 1 | 오류 (Git 저장소 아님/루트 아님, API Key 없음, API 호출 실패 등) |
+| 1 | 오류 (Git 저장소 아님/루트 아님, API Key 없음, API 호출 실패, 앱 창을 열 수 없음 등) |
 | 2 | 잘못된 옵션 (예: `--temperature 1.5`), safe-mode 정책·팀 컨벤션 설정 오류, 또는 명령 없이 실행 |
 | 130 | Ctrl+C 로 실행 중단 |
 
@@ -412,7 +471,7 @@ $ python main.py commit
         → 인터넷 연결, 프록시/방화벽 설정을 확인하세요.
 ```
 
-## 5. 민감정보 대응 (safe-mode)
+## 5. 민감정보 대응 (safe-mode, 추가 보완 사항 2)
 
 `git diff` 에는 API Key, 비밀번호, 이메일 같은 민감정보가 섞일 수 있고, 이 내용은 **외부 AI API 로 전송**됩니다. 그래서 safe-mode 를 **기본으로 켜 둡니다.**
 
@@ -462,7 +521,7 @@ $ python main.py commit --dry-run --no-safe-mode   # safe-mode OFF
 | 2 | 대상 프로젝트 루트의 `.ai-gitgen.json` (또는 `--safe-mode-config`) | 팀 공통 정책을 저장소에 커밋해 공유 |
 | 3 | CLI 옵션 (`--max-files` 등) | 이번 실행에만 임시로 조정 |
 
-**`.ai-gitgen.json` 예시** ([docs/bonus3/ai-gitgen.sample.json](docs/bonus3/ai-gitgen.sample.json))
+**`.ai-gitgen.json` 예시** ([docs/supplement2/ai-gitgen.sample.json](docs/supplement2/ai-gitgen.sample.json))
 
 ```json
 {
@@ -501,9 +560,9 @@ $ python main.py commit --dry-run --no-safe-mode   # safe-mode OFF
 **적용될 정책 확인** — `policy` 명령은 API 를 호출하지 않고, 숫자 기준과 규칙 목록, 각 값의 출처를 보여 줍니다. `--check` 로 특정 문자열이 어떻게 가려지는지 바로 시험할 수 있습니다.
 
 ```
-$ python main.py policy --safe-mode-config docs/bonus3/ai-gitgen.sample.json --check "담당 EMP-204817 / 프로젝트 FALCON-X"
+$ python main.py policy --safe-mode-config docs/supplement2/ai-gitgen.sample.json --check "담당 EMP-204817 / 프로젝트 FALCON-X"
 ====================== safe-mode 정책 ======================
-설정 파일 : docs/bonus3/ai-gitgen.sample.json
+설정 파일 : docs/supplement2/ai-gitgen.sample.json
 
 [전송 제한]  safe-mode ON 일 때 외부 API 로 보내는 diff 의 양
   최대 파일 수      : 5개  (설정 파일, 기본 10개)
@@ -534,7 +593,7 @@ $ python main.py policy --safe-mode-config docs/bonus3/ai-gitgen.sample.json --c
 적용 : EMPLOYEE_ID 1, CODENAME 1  (diff 의 추가 줄 '+...' 로 넣어 실제 전송과 같은 조건에서 확인)
 ```
 
-정책을 지정하지 않으면 고도화 전과 **완전히 같은** 내용이 전송됩니다. 같은 변경으로 비교한 결과(가짜 민감정보 13종)는 아래와 같습니다. 자세한 증빙은 [docs/bonus3/README.md](docs/bonus3/README.md)(요약)와 [docs/bonus3/EVIDENCE.md](docs/bonus3/EVIDENCE.md)(자동 생성 상세)에 있습니다.
+정책을 지정하지 않으면 고도화 전과 **완전히 같은** 내용이 전송됩니다. 같은 변경으로 비교한 결과(가짜 민감정보 13종)는 아래와 같습니다. 자세한 증빙은 [docs/supplement2/README.md](docs/supplement2/README.md)(요약)와 [docs/supplement2/EVIDENCE.md](docs/supplement2/EVIDENCE.md)(자동 생성 상세)에 있습니다.
 
 | 조건 | 민감정보 노출 | 전송 diff |
 |---|---|---|
@@ -542,15 +601,15 @@ $ python main.py policy --safe-mode-config docs/bonus3/ai-gitgen.sample.json --c
 | ON · 기본 정책 (= 고도화 전) | 7/13 | 200줄 |
 | ON · 사용자 정책 (`ai-gitgen.sample.json`) | **0/13** | 120줄 |
 
-## 6. 팀 커밋/PR 컨벤션 (보너스 2)
+## 6. 팀 커밋/PR 컨벤션 (추가 보완 사항 1)
 
 기본 결과(`type(scope): subject` + 불릿, PR 은 Why/What/How to Test)는 일반적인 형식일 뿐, 팀마다 커밋 타입·문체·PR 템플릿이 다릅니다. 그래서 **이전 미션 저장소 [On-Premise-Sky/B2-2](https://github.com/On-Premise-Sky/B2-2) 의 실제 기록을 분석해 팀 컨벤션을 정의**하고, 도구가 그 컨벤션대로 커밋 메시지와 PR 초안을 만들도록 했습니다.
 
-증빙: [docs/bonus2/README.md](docs/bonus2/README.md)(요약) · [docs/bonus2/EVIDENCE.md](docs/bonus2/EVIDENCE.md)(스크립트가 만든 상세 보고서) · [docs/bonus2/raw/](docs/bonus2/raw/)(실행 원본 출력)
+증빙: [docs/supplement1/README.md](docs/supplement1/README.md)(요약) · [docs/supplement1/EVIDENCE.md](docs/supplement1/EVIDENCE.md)(스크립트가 만든 상세 보고서) · [docs/supplement1/raw/](docs/supplement1/raw/)(실행 원본 출력)
 
 ### 이전 미션(B2-2) 분석
 
-팀 문서(`docs/CONTRIBUTING.md`, `.github/pull_request_template.md`)와 **실제로 쌓인 기록**을 함께 봤습니다. 문서에 적힌 규칙이 실제로 지켜졌는지, 문서에 없는 습관(문체 등)은 무엇인지 확인하기 위해서입니다. 숫자는 `scripts/bonus2_evidence.py` 가 저장소를 clone 해서 다시 계산합니다.
+팀 문서(`docs/CONTRIBUTING.md`, `.github/pull_request_template.md`)와 **실제로 쌓인 기록**을 함께 봤습니다. 문서에 적힌 규칙이 실제로 지켜졌는지, 문서에 없는 습관(문체 등)은 무엇인지 확인하기 위해서입니다. 숫자는 `scripts/supplement1_evidence.py` 가 저장소를 clone 해서 다시 계산합니다.
 
 | 대상 | 관찰한 것 | 컨벤션에 반영 |
 |---|---|---|
@@ -692,7 +751,7 @@ python main.py all --convention b2-2 --issue 26
 | 조립 (`formatter.*_conv`) | `type(scope): subject` + 불릿 | `format` 대로 제목을 만들고(subject 앞에 중복으로 붙은 머리말은 제거) 본문은 문장으로, PR 은 템플릿 순서 + `Closes #N` + 체크리스트 |
 | 검증 (`formatter.validate_*_conv`) | 기본 규칙 | 커밋·PR 제목의 형식·길이·금지 제목, 섹션 순서·항목 수, 이슈 번호, 체크리스트 개수, 브랜치 이름. 줄이거나 기본 문구로 채운 곳은 `[보정]`·`[경고]` 로 표시 |
 
-- 기본 컨벤션일 때 프롬프트·스키마·출력은 **보너스 2 이전과 한 글자도 다르지 않습니다**. `tests/test_convention.py` 가 보너스 2 이전 코드의 프롬프트·스키마 해시와 출력 결과를 고정해 두고 비교합니다.
+- 기본 컨벤션일 때 프롬프트·스키마·출력은 **컨벤션 기능 추가 이전과 한 글자도 다르지 않습니다**. `tests/test_convention.py` 가 컨벤션 기능 추가 이전 코드의 프롬프트·스키마 해시와 출력 결과를 고정해 두고 비교합니다.
 - `--dry-run` 으로 팀 프롬프트와 실제로 보낼 응답 스키마(`Response Schema` 구획)를 API 호출 없이 볼 수 있습니다.
 - 팀 컨벤션을 쓸 때는 로그에 `[INFO] 팀 컨벤션: B2-2 팀 컨벤션 (프리셋 b2-2 ...)` 가 표시됩니다.
 
@@ -741,11 +800,80 @@ refactor: 팀원 데이터를 members.json으로 분리
 | How 문체 | `… 정상 렌더링되는지 확인` | `… 정상 렌더링되는지 확인합니다` (실행하지 않은 결과를 '확인했습니다'로 단정하지 않음) |
 | 체크리스트 | 없음 | 팀 템플릿의 3개 항목 (`- [ ]`) |
 
-전문, 채점표, 토큰/비용은 [docs/bonus2/EVIDENCE.md](docs/bonus2/EVIDENCE.md) 에 있습니다. 6회 호출 비용은 모두 합쳐 약 $0.17 이고, 적용 전과 후의 비용은 거의 같습니다(프롬프트만 바꾸므로 추가 호출이 없음).
+전문, 채점표, 토큰/비용은 [docs/supplement1/EVIDENCE.md](docs/supplement1/EVIDENCE.md) 에 있습니다. 6회 호출 비용은 모두 합쳐 약 $0.17 이고, 적용 전과 후의 비용은 거의 같습니다(프롬프트만 바꾸므로 추가 호출이 없음).
 
 **남은 한계와 개선 과정** — 모델이 가장 자주 어긴 규칙은 **제목 길이**였습니다. 리뷰 반영 중 실행한 2회차에서 C2·P1 제목이 56자·55자로 넘쳐, '제목 전체 50자'만 알려 주던 프롬프트를 형식 머리말을 뺀 **subject 한도를 타입별 숫자로** 알려 주도록 고쳤습니다(예: `refactor` 40자 = 50 − `refactor: ` 10자). 최종 실행에서 C2 는 35자로 통과했지만, P1 PR 제목은 두 가지 변경을 한 제목에 담아 53자로 여전히 넘었습니다. 도구는 이를 검증 결과에 `[경고] PR 제목 53자 (팀 기준 50자 이내)` 로 알려 줍니다. 길이에 맞추려고 자르면 뜻이 깨지므로 자르지 않고 사람이 다듬도록 경고만 합니다.
 
-## 7. 비용과 요청 횟수
+## 7. 앱으로 사용하기 (추가 보완 사항 3)
+
+명령어와 옵션을 외우지 않아도 되도록 CLI 의 모든 기능을 창에서 쓰는 데스크톱 앱입니다. 파이썬에 포함된 tkinter 로 만들어 **추가로 설치할 것이 없고**, 웹 화면(브라우저·웹 서버)을 쓰지 않습니다.
+
+![초안 화면](docs/supplement3/images/draft.png)
+
+> 이 장의 화면은 데모 저장소와 **미리 준비한 데모 응답**으로 찍었습니다(실제 API 호출 아님). 요구사항별 구현과 확인 내용은 [docs/supplement3/README.md](docs/supplement3/README.md)에 있습니다.
+
+### 여는 방법
+
+| 방법 | 설명 |
+|---|---|
+| `python main.py app` | 터미널에서 실행 (모든 OS). Git 프로젝트 폴더에서 실행하면 그 폴더를 바로 엽니다 |
+| `ai-gitgen.bat` 더블클릭 | Windows. Python 과 패키지를 확인하고(없으면 설치할지 물어봄) 콘솔 창 없이 앱을 엽니다 |
+| 바탕화면 바로가기 | Windows. 앱 메뉴 `도구 → 바탕화면 바로가기 만들기` 또는 `python main.py app --install-shortcut` |
+
+`python main.py app --project C:\work\my-project` 처럼 처음에 열 폴더를 지정할 수 있습니다. 지정하지 않으면 현재 폴더(Git 루트일 때) → 최근에 연 폴더 순서로 엽니다.
+
+### 쓰는 순서
+
+1. **API Key 설정** (처음 한 번): 오른쪽 위 `API Key 설정` 에 키를 붙여 넣고 저장합니다. [2장](#2-환경변수api-key-설정)의 `.env` 파일에 저장되며, 이미 `.env` 나 OS 환경변수가 있으면 건너뛰세요.
+2. **프로젝트 선택**: `폴더 선택…` 으로 `.git` 이 있는 폴더를 고릅니다. 브랜치와 변경 파일 수가 표시되고, 다른 프로그램에서 `git add` 하고 돌아오면 자동으로 갱신됩니다.
+3. **옵션 선택**: 커밋 메시지 / PR 초안 / 둘 다, 변경 이유, 팀 컨벤션, 기준 브랜치, 이슈 번호를 고릅니다. 모델·temperature·max_tokens·safe-mode 정책은 `고급 옵션…` 에 있습니다.
+4. **전송 내용 미리보기**: 외부 API 로 나갈 내용을 그대로 봅니다(API 호출 0회, 비용 0).
+5. **초안 생성**: API 를 1회 호출합니다. 결과를 창에서 바로 고치면 **같은 규칙으로 다시 검사**합니다(API 호출 없음).
+6. **적용**: `복사` 하거나 `저장…` 한 뒤 직접 커밋/PR 에 사용합니다. 저장한 커밋 메시지는 `git commit -e -F 파일` 로 쓸 수 있습니다.
+
+| 미리보기 — 이메일이 `[MASKED:EMAIL]` 로 가려져 전송됨 | 초안 수정 — 80자를 넘기면 바로 `[경고]` |
+|---|---|
+| ![미리보기](docs/supplement3/images/preview.png) | ![재검증](docs/supplement3/images/revalidate.png) |
+
+### 화면과 CLI 의 대응
+
+| 화면 | 같은 CLI |
+|---|---|
+| 무엇을 만들까요? | `commit` / `pr` / `all` |
+| 변경 이유 | `-c`, `--context` |
+| 형식 (컨벤션) · 기준 브랜치 · 이슈 # | `--convention` · `--base` · `--issue` |
+| safe-mode 체크 | `--safe-mode` / `--no-safe-mode` |
+| 전송 내용 미리보기 | `--dry-run` |
+| 고급 옵션 | `--model` `--temperature` `--max-tokens` `--effort` `--timeout` `--safe-mode-config` `--max-files` `--max-lines` `--max-lines-per-file` `--mask-pattern` `--exclude-file` |
+| 메뉴 `보기` → 정책 / 컨벤션 | `policy` / `convention` |
+| 로그 탭 | 터미널 로그와 동일. 실행할 때마다 **같은 결과를 내는 CLI 명령**도 표시 |
+
+앱은 기능을 따로 구현하지 않습니다. 화면의 값을 CLI 인자로 바꿔 **같은 파서로 검사하고 같은 `cli.generate()` 를 실행**하므로 CLI 와 요청·검증 결과가 같습니다(테스트로 확인).
+
+```
+ 화면 입력 ─▶ AppOptions ─▶ CLI 인자 ─▶ 같은 파서 ─▶ cli.generate() ─▶ Outcome ─┬─▶ 창 (gitgen/app/window.py)
+ 터미널 명령 ────────────────────────▶ 같은 파서 ─▶ cli.generate() ─▶ Outcome ─┴─▶ 터미널 (cli.run)
+```
+
+### 실수를 막는 장치
+
+| 상황 | 앱의 동작 |
+|---|---|
+| 생성 버튼을 여러 번 누름 | 작업 중에는 버튼이 꺼져 API 는 한 번만 호출 |
+| safe-mode 를 끄고 생성 | 무엇이 노출되는지 알리고 확인받음. 앱을 다시 열면 **항상 켠 상태**로 시작 |
+| 직접 고친 초안이 있는데 다시 생성·닫기 | 사라진다고 알리고 확인받음 |
+| 경로만 입력하고 Enter 를 누르지 않음 | 화면에 보이는 폴더와 다른 폴더로 실행하지 않고, 먼저 상태를 다시 읽음 |
+| API Key 저장 | `.env` 에만 저장, 화면·로그·앱 설정에 표시하지 않음. 형식이 잘못된 키는 저장 전에 거부 |
+| 앱 설정 파일 | 최근 폴더와 API 옵션만 저장 (Windows `%APPDATA%\ai-gitgen\app.json`). API Key·변경 이유·초안은 저장하지 않음 |
+| 저장소 변경 | 하지 않음. `git status` / `git diff` 만 실행 |
+
+### 앱의 한계
+
+- Python 이 필요합니다(단독 실행 `.exe` 는 만들지 않았습니다).
+- Windows 11 + Python 3.14 에서 확인했습니다. macOS/Linux 에서는 `python main.py app` 으로 열 수 있게 만들었지만 실행해 보지는 못했습니다(Linux 는 `python3-tk` 패키지가 필요할 수 있음).
+- API 를 기다리는 동안 요청을 취소할 수는 없습니다.
+
+## 8. 비용과 요청 횟수
 
 | 항목 | 내용 |
 |---|---|
@@ -763,7 +891,7 @@ refactor: 팀원 데이터를 members.json으로 분리
 - safe-mode 는 끄지 마세요. 전송량 제한 덕분에 큰 diff 에서도 비용이 일정하게 유지됩니다.
 - 스크립트로 여러 번 반복 호출하지 마세요(요청 한도 429 의 원인).
 
-## 8. API 파라미터와 모델 선택
+## 9. API 파라미터와 모델 선택
 
 ### 왜 `claude-opus-4-6` + API 버전 `2023-06-01` 인가
 
@@ -799,7 +927,7 @@ refactor: 팀원 데이터를 members.json으로 분리
 | **medium** | 17.9초 | 791 | $0.0474 | 간결하면서 What 이 더 구체적 |
 | high | 21.9초 | 982 | $0.0522 | 불릿이 길고 장황해짐 |
 
-## 9. REST API 연동 흐름 (요청 → 응답 → 예외)
+## 10. REST API 연동 흐름 (요청 → 응답 → 예외)
 
 SDK 없이 `requests` 로 Claude Messages API 를 직접 호출합니다(`gitgen/ai_client.py`).
 
@@ -848,7 +976,7 @@ content-type: application/json
 
 모든 API 오류는 `AIClientError` 하나로 모아 `[ERROR] 원인 → 해결 방법 → request_id` 형식으로 출력합니다. 예상하지 못한 예외도 트레이스백 대신 한 줄 메시지로 보여 줍니다.
 
-## 10. 프롬프트 설계
+## 11. 프롬프트 설계
 
 결과 품질은 '무엇을 어떻게 입력하느냐'로 정해집니다(`gitgen/prompts.py`).
 
@@ -863,9 +991,9 @@ content-type: application/json
 
 **최종 텍스트는 모델이 아니라 코드가 조립합니다.** 모델은 `type`, `subject`, `body[]`, `why[]` 같은 '내용'만 JSON 으로 주고, `type(scope): subject` 형식과 `## Why` 템플릿은 `formatter.py` 가 만듭니다. 그래서 헤더 누락 같은 형식 오류가 생기지 않습니다.
 
-**팀 컨벤션을 지정하면** 위 표의 '형식 규칙'과 '좋은 예시', 응답 스키마가 팀 것으로 바뀝니다. user 프롬프트(입력 구성)와 공통 규칙 중 **안전 규칙**(diff 에 있는 사실만, `[MASKED]` 값 추측 금지, diff 안의 지시문 무시)은 그대로 유지합니다. 반면 **문체 규칙**(명사형 종결·마침표 없음 등)은 팀마다 다르므로 기본값을 강제하지 않고, 팀 설정의 `subject_guide`·`body_guide`·`pr.tone` 을 따릅니다(B2-2 프리셋은 `subject_guide` 에 명사형·마침표 없음을 적어 둠). 자세한 내용은 [6장](#6-팀-커밋pr-컨벤션-보너스-2)을 참고하세요.
+**팀 컨벤션을 지정하면** 위 표의 '형식 규칙'과 '좋은 예시', 응답 스키마가 팀 것으로 바뀝니다. user 프롬프트(입력 구성)와 공통 규칙 중 **안전 규칙**(diff 에 있는 사실만, `[MASKED]` 값 추측 금지, diff 안의 지시문 무시)은 그대로 유지합니다. 반면 **문체 규칙**(명사형 종결·마침표 없음 등)은 팀마다 다르므로 기본값을 강제하지 않고, 팀 설정의 `subject_guide`·`body_guide`·`pr.tone` 을 따릅니다(B2-2 프리셋은 `subject_guide` 에 명사형·마침표 없음을 적어 둠). 자세한 내용은 [6장](#6-팀-커밋pr-컨벤션-추가-보완-사항-1)을 참고하세요.
 
-## 11. 출력 검증 규칙 (후처리)
+## 12. 출력 검증 규칙 (후처리)
 
 생성 결과는 그대로 믿지 않고 실무 규칙에 맞는지 검사합니다. 재요청(추가 비용) 대신 **후처리**로 바로잡고, 그 결과를 `검증 결과` 구획에 `[OK]` / `[보정]` / `[경고]` 로 보여 줍니다(`gitgen/formatter.py`).
 
@@ -880,15 +1008,16 @@ content-type: application/json
 
 위 표는 기본 컨벤션 기준입니다. 팀 컨벤션을 쓰면 제목 형식·길이·금지 제목, PR 섹션 순서·항목 수, 관련 이슈 번호, 체크리스트 개수, 브랜치 이름을 팀 규칙으로 검사합니다([6장](#도구-안에서-컨벤션이-반영되는-곳)).
 
-## 12. 프로젝트 구조
+## 13. 프로젝트 구조
 
 ```
 ai-gitgen/
-├── main.py                 # 실행 파일: python main.py commit | pr | all | policy | convention
+├── main.py                 # 실행 파일: python main.py commit | pr | all | policy | convention | app
+├── ai-gitgen.bat           # 앱 실행 파일 (Windows 더블클릭)
 ├── requirements.txt        # requests, python-dotenv
 ├── .env.example            # API Key 설정 예시 (복사해서 .env 로 사용, .env 는 커밋 제외)
 ├── gitgen/
-│   ├── cli.py              # 옵션 해석, 전체 흐름 연결, 구획 출력
+│   ├── cli.py              # 옵션 해석, 전체 흐름 연결(generate), 구획 출력(run)
 │   ├── env_loader.py       # .env 파일 → 환경변수(os.environ) 등록
 │   ├── git_collector.py    # git status / git diff 실행·파싱, 명령별 diff 선택
 │   ├── safe_mode.py        # 민감 파일 제외, 패턴 마스킹, 파일·줄 수 전송 제한
@@ -898,7 +1027,13 @@ ai-gitgen/
 │   ├── ai_client.py        # Claude Messages API REST 호출, 응답·예외 처리
 │   ├── formatter.py        # 커밋/PR 텍스트 조립, 길이·템플릿·표현 검증 및 후처리
 │   ├── console.py          # [INFO]/[WARN]/[ERROR]/[DONE] 로그, 구획 출력, 인코딩 설정
-│   └── config.py           # 기본값과 정책 상수 (모델, 파라미터, safe-mode 한도, 길이 규칙)
+│   ├── config.py           # 기본값과 정책 상수 (모델, 파라미터, safe-mode 한도, 길이 규칙)
+│   └── app/                # 데스크톱 앱 (추가 보완 사항 3)
+│       ├── service.py      # 화면과 무관한 로직: 옵션 → CLI 인자, 실행, 재검증, API Key 저장
+│       ├── window.py       # tkinter 화면
+│       ├── settings.py     # 최근 프로젝트·옵션 저장
+│       ├── shortcut.py     # Windows 바탕화면 바로가기
+│       └── assets/         # 아이콘
 └── tests/                  # unittest (실제 API 호출 없음)
     ├── test_git_collector.py
     ├── test_safe_mode.py
@@ -908,14 +1043,17 @@ ai-gitgen/
     ├── test_env_loader.py  # .env 로딩, OS 환경변수 우선순위, 안내 문구
     ├── test_safe_policy.py # safe-mode 정책: 규칙 추가, 전송 한도, 설정 검증, 하위 호환
     ├── test_convention.py  # 팀 컨벤션: 불러오기·검증, 프롬프트/스키마 교체, 팀 형식 조립·검증
+    ├── test_app_service.py # 앱 로직: CLI 와 같은 결과, 오류 안내, API Key 저장, 실행 방법
+    ├── test_app_window.py  # 앱 화면: 실제 창을 숨긴 채 조작 (화면이 없으면 건너뜀)
     └── test_review_fixes.py  # 코드 리뷰에서 찾은 문제의 회귀 테스트
 conventions/
 └── b2-2.json               # B2-2 팀 컨벤션 프리셋 (--convention b2-2)
 scripts/
-├── bonus2_evidence.py      # 보너스 2 증빙 생성 (B2-2 분석 + 컨벤션 적용 전/후 비교)
-└── bonus3_evidence.py      # 보너스 3 증빙 생성 (OFF / 기본 / 사용자 정책 / 고도화 전 비교)
-docs/bonus2/                # 보너스 2 증빙 (README.md, EVIDENCE.md, 원본 출력)
-docs/bonus3/                # 보너스 3 증빙 (README.md, EVIDENCE.md, 정책 예시, 원본 출력)
+├── supplement1_evidence.py      # 추가 보완 사항 1 증빙 생성 (B2-2 분석 + 컨벤션 적용 전/후 비교)
+└── supplement2_evidence.py      # 추가 보완 사항 2 증빙 생성 (OFF / 기본 / 사용자 정책 / 고도화 전 비교)
+docs/supplement1/           # 추가 보완 사항 1 증빙 (README.md, EVIDENCE.md, 원본 출력)
+docs/supplement2/           # 추가 보완 사항 2 증빙 (README.md, EVIDENCE.md, 정책 예시, 원본 출력)
+docs/supplement3/           # 추가 보완 사항 3 증빙 (README.md, 화면 이미지)
 ```
 
 | 단계 | 모듈 | 입력 → 출력 | 테스트 방법 |
@@ -926,19 +1064,20 @@ docs/bonus3/                # 보너스 3 증빙 (README.md, EVIDENCE.md, 정책
 | 호출 | `ai_client` | payload → `AIResponse` / `AIClientError` | `post=` 에 가짜 함수를 넣어 상태 코드·예외·재시도 횟수 검증 |
 | 후처리 | `formatter` (+ `convention`) | AI JSON → 커밋/PR 텍스트 + 검증 결과 (팀 컨벤션이면 팀 형식·템플릿으로) | 규칙 위반 입력을 넣어 보정 결과 확인 |
 | 전체 | `cli` | 명령행 → 터미널 출력 | `call_messages` 를 mock 으로 바꿔 end-to-end |
+| 앱 | `app.service` + `app.window` | 화면 입력 → 창에 표시 | 같은 변경으로 CLI 와 요청·결과 비교, 숨긴 창을 조작해 중복 호출·확인 절차 검사 |
 
-## 13. 테스트
+## 14. 테스트
 
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-실제 API 를 호출하지 않으므로 API Key 없이 실행됩니다. 프로젝트의 실제 `.env` 도 읽지 않습니다(테스트용 임시 경로로 바꿔서 실행). 임시 Git 저장소를 만들어 쓰므로 Git 이 설치되어 있어야 합니다(테스트 385개, 약 1~2분, Python 3.14 / Windows 11 에서 확인).
+실제 API 를 호출하지 않으므로 API Key 없이 실행됩니다. 프로젝트의 실제 `.env` 도 읽지 않습니다(테스트용 임시 경로로 바꿔서 실행). 임시 Git 저장소를 만들어 쓰므로 Git 이 설치되어 있어야 합니다(테스트 462개, 약 3분, Python 3.14 / Windows 11 에서 확인). 화면이나 tkinter 가 없는 환경에서는 앱 화면 테스트만 건너뜁니다.
 
-## 14. 주의사항
+## 15. 주의사항
 
 - **생성된 문구는 초안입니다.** 사실과 다른 내용이 없는지 반드시 검토한 뒤 적용하세요.
-- 이 도구는 초안 출력까지만 합니다. `git commit`, `git push`, GitHub PR 생성은 하지 않습니다.
+- 이 도구는 초안 출력까지만 합니다(앱도 같습니다). `git commit`, `git push`, GitHub PR 생성은 하지 않습니다.
 - diff 는 외부 API(Anthropic)로 전송됩니다. 회사·개인 정보가 포함된 저장소에서는 safe-mode 를 켠 채로 `--dry-run` 결과를 먼저 확인하세요.
 - API Key 는 `.env`(커밋 제외) 또는 OS 환경변수에만 두세요. 코드·README·`.env.example` 에 적지 마세요. 커밋 전 `git status` 에 `.env` 가 보이지 않는지 확인하고, 실수로 커밋했다면 즉시 키를 폐기(재발급)하세요.
 - Windows 에서 한글이 깨지면: Git Bash 사용을 권장합니다. PowerShell 에서 결과를 변수/파일로 받을 때 깨진다면 `$env:PYTHONUTF8 = "1"` 과 `[Console]::OutputEncoding = [Text.UTF8Encoding]::new()` 를 함께 설정하세요.
