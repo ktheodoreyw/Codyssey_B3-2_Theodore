@@ -271,7 +271,7 @@ def _apply_file(policy: SafeModePolicy, path: str) -> None:
     policy.config_path = path
     section = data.get(SECTION)
     if section is None:
-        # 다른 설정만 있는 파일(예: 보너스 2 컨벤션)은 괜찮지만, safe_mode 항목을 섹션 밖에 썼거나
+        # 다른 설정만 있는 파일(예: 추가 보완 사항 1 컨벤션)은 괜찮지만, safe_mode 항목을 섹션 밖에 썼거나
         # 섹션 이름을 틀린 경우는 '조용히 무시'되면 위험하므로 오류로 알린다.
         misplaced = [k for k in data if k in ALLOWED_KEYS]
         near_miss = [k for k in data if k != SECTION and re.sub(r"[-_\s]", "", k.lower()) == "safemode"]

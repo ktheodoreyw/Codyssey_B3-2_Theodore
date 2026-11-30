@@ -1,4 +1,4 @@
-"""보너스 과제 2(커밋/PR 템플릿 커스터마이징) 증빙 자료 생성 스크립트.
+"""추가 보완 사항 1(커밋/PR 템플릿 커스터마이징) 증빙 자료 생성 스크립트.
 
 이전 미션 저장소(On-Premise-Sky/B2-2)를 임시 폴더에 clone 해서
 
@@ -10,14 +10,14 @@
   3) 준수 채점     : 팀 문서(CONTRIBUTING, PR 템플릿)에서 뽑은 기준으로 세 결과를 똑같이 채점한다
                      (도구 자체의 검증 함수가 아니라 이 스크립트의 독립적인 검사로 채점)
 
-결과물 (기본 위치: docs/bonus2/)
+결과물 (기본 위치: docs/supplement1/)
   EVIDENCE.md     비교 보고서
   raw/*.txt       각 실행의 원본 출력, 팀 컨벤션 출력
 
 사용법 (ai-gitgen 폴더에서)
-  python scripts/bonus2_evidence.py              # 실제 API 6회 호출 (.env 의 API Key 사용)
-  python scripts/bonus2_evidence.py --skip-api   # API 없이 분석 + dry-run 만 (점검용, 결과는 임시 폴더에)
-  python scripts/bonus2_evidence.py --reuse-raw  # API 재호출 없이 기존 raw/ 결과로 보고서만 다시 생성
+  python scripts/supplement1_evidence.py              # 실제 API 6회 호출 (.env 의 API Key 사용)
+  python scripts/supplement1_evidence.py --skip-api   # API 없이 분석 + dry-run 만 (점검용, 결과는 임시 폴더에)
+  python scripts/supplement1_evidence.py --reuse-raw  # API 재호출 없이 기존 raw/ 결과로 보고서만 다시 생성
 
 결과는 임시 폴더에서 모두 만든 뒤, 끝까지 성공했을 때만 기존 결과와 바꾼다(중간에 실패해도 기존 증빙은 남는다).
 """
@@ -42,7 +42,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 TOOL_DIR = Path(__file__).resolve().parent.parent
-DEFAULT_OUT = TOOL_DIR / "docs" / "bonus2"
+DEFAULT_OUT = TOOL_DIR / "docs" / "supplement1"
 REPO_URL = "https://github.com/On-Premise-Sky/B2-2.git"
 API_BASE = "https://api.github.com/repos/On-Premise-Sky/B2-2"
 
@@ -301,9 +301,9 @@ def build_report(meta: Dict[str, str], ca: Dict[str, object], pa: Optional[Dict[
                  commit_results: List[dict], pr_results: List[dict], convention_text: str) -> str:
     out: List[str] = []
     w = out.append
-    w("# 보너스 과제 2 — 커밋/PR 템플릿 커스터마이징 증빙 (자동 생성)")
+    w("# 추가 보완 사항 1 — 커밋/PR 템플릿 커스터마이징 증빙 (자동 생성)")
     w("")
-    w("> `scripts/bonus2_evidence.py` 가 생성한 문서입니다. 직접 수정하지 말고 스크립트를 다시 실행하세요.  ")
+    w("> `scripts/supplement1_evidence.py` 가 생성한 문서입니다. 직접 수정하지 말고 스크립트를 다시 실행하세요.  ")
     w(f"> 생성: {meta['generated']} · 도구 커밋: `{meta['commit']}` · 분석 저장소: `On-Premise-Sky/B2-2` @ `{meta['b2_head']}` · "
       f"Python {meta['python']} · {meta['os']}")
     w("")
@@ -396,7 +396,7 @@ def build_report(meta: Dict[str, str], ca: Dict[str, object], pa: Optional[Dict[
 
 # ---------------------------------------------------------------------------
 def main() -> int:
-    parser = argparse.ArgumentParser(description="보너스 과제 2 증빙 자료 생성")
+    parser = argparse.ArgumentParser(description="추가 보완 사항 1 증빙 자료 생성")
     parser.add_argument("--out", help=f"결과 폴더 (기본: {DEFAULT_OUT.relative_to(TOOL_DIR).as_posix()}, "
                                       "--skip-api 일 때는 임시 폴더)")
     parser.add_argument("--repo", help="이미 clone 한 B2-2 경로 (지정하지 않으면 임시 폴더에 clone)")
@@ -408,16 +408,16 @@ def main() -> int:
     if args.skip_api and args.reuse_raw:
         parser.error("--skip-api 와 --reuse-raw 는 함께 쓸 수 없습니다.")
 
-    # --skip-api 는 점검용이므로 기본적으로 실제 증빙(docs/bonus2)을 덮어쓰지 않는다
+    # --skip-api 는 점검용이므로 기본적으로 실제 증빙(docs/supplement1)을 덮어쓰지 않는다
     if args.out:
         out = Path(args.out).resolve()
     elif args.skip_api:
-        out = Path(tempfile.mkdtemp(prefix="bonus2_skipapi_"))
+        out = Path(tempfile.mkdtemp(prefix="supplement1_skipapi_"))
     else:
         out = DEFAULT_OUT
     raw = out / "raw"
 
-    tmp = Path(tempfile.mkdtemp(prefix="bonus2_"))
+    tmp = Path(tempfile.mkdtemp(prefix="supplement1_"))
     staging = tmp / "staging"  # 끝까지 성공했을 때만 out 으로 옮긴다 (실패해도 기존 증빙이 남도록)
     (staging / "raw").mkdir(parents=True)
     global ENV
@@ -430,8 +430,8 @@ def main() -> int:
             subprocess.run(["git", "clone", "-q", REPO_URL, str(repo)], check=True, env=ENV, timeout=300,
                            stdin=subprocess.DEVNULL)
         _assert_isolated(repo)  # 아래의 config / reset --hard / checkout 이 다른 저장소를 건드리지 않게
-        git(repo, "config", "user.name", "bonus2")
-        git(repo, "config", "user.email", "bonus2@example.invalid")
+        git(repo, "config", "user.name", "supplement1")
+        git(repo, "config", "user.email", "supplement1@example.invalid")
         b2_head = git(repo, "rev-parse", "--short", "origin/main").strip()
 
         # 1) 분석
@@ -583,7 +583,7 @@ def _preserve_partial(staging: Path, args: argparse.Namespace) -> None:
         if (staging / "raw").is_dir() else []
     if args.skip_api or args.reuse_raw or not generated:
         return
-    keep = Path(tempfile.mkdtemp(prefix="bonus2_partial_"))
+    keep = Path(tempfile.mkdtemp(prefix="supplement1_partial_"))
     shutil.copytree(staging, keep, dirs_exist_ok=True)
     print(f"[안내] 실패했지만 이번 실행에서 받은 결과 {len(generated)}개를 보존했습니다: {keep}", file=sys.stderr)
 

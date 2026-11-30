@@ -1,4 +1,4 @@
-"""팀 커밋/PR 컨벤션(보너스 2) 테스트.
+"""팀 커밋/PR 컨벤션(추가 보완 사항 1) 테스트.
 
 - 컨벤션 불러오기(기본 / 프리셋 / 파일 / 프로젝트 .ai-gitgen.json)와 설정 검증
 - 프롬프트 템플릿·JSON 스키마 교체
@@ -221,8 +221,8 @@ def _conv(**commit):
     return parse_convention(data)
 
 
-# 보너스 2 이전(커밋 5ce5fc2) 의 기본 프롬프트·스키마 sha256. 기본 컨벤션은 이것과 한 글자도 달라지면 안 된다.
-PRE_BONUS2_SHA256 = {
+# 추가 보완 사항 1 이전(커밋 5ce5fc2) 의 기본 프롬프트·스키마 sha256. 기본 컨벤션은 이것과 한 글자도 달라지면 안 된다.
+PRE_CONVENTION_SHA256 = {
     "commit": ("2972c2e24ff9304137d3fb4340be02f42ebedc481753b1c5af55f5e1ad396207",
                "31fa6d1d199f02867aef8b053e28f27837f2e5254d1a8c2f2e3b1d0987c82f4d"),
     "pr": ("b73dede8379798946ccfacd144d241e555adfae25bc6c324b2122bb2d9766c30",
@@ -238,15 +238,15 @@ def _sha(text):
 
 class PromptAndSchemaTests(unittest.TestCase):
     def test_default_convention_keeps_previous_prompt_and_schema(self):
-        """컨벤션을 지정하지 않으면 보너스 2 이전과 같은 프롬프트·스키마 (하위 호환, 이전 값의 해시로 고정)."""
-        for kind, (prompt_sha, schema_sha) in PRE_BONUS2_SHA256.items():
+        """컨벤션을 지정하지 않으면 추가 보완 사항 1 이전과 같은 프롬프트·스키마 (하위 호환, 이전 값의 해시로 고정)."""
+        for kind, (prompt_sha, schema_sha) in PRE_CONVENTION_SHA256.items():
             for conv in (None, default_convention()):
                 self.assertEqual(_sha(prompts.system_prompt_for(kind, conv)), prompt_sha, kind)
                 schema_json = json.dumps(prompts.schema_for(kind, conv), ensure_ascii=False, sort_keys=True)
                 self.assertEqual(_sha(schema_json), schema_sha, kind)
 
     def test_default_convention_keeps_previous_output(self):
-        """기본 컨벤션의 조립·검증 결과도 보너스 2 이전과 같다 (이전 코드로 만든 결과를 고정)."""
+        """기본 컨벤션의 조립·검증 결과도 추가 보완 사항 1 이전과 같다 (이전 코드로 만든 결과를 고정)."""
         data = {"summary": "요약", "type": "feat", "scope": "cli", "subject": "feat: 옵션 추가.",
                 "body": ["cli.py: 옵션 추가", "README.md: 설명 추가", "x", "y"],
                 "why": ["이유"], "what": ["a.py: 변경"], "how_to_test": ["`python main.py` 실행"]}
@@ -496,8 +496,8 @@ class CliConventionTests(base.CliTestBase):
 
 
 def _load_evidence_script():
-    path = Path(__file__).resolve().parent.parent / "scripts" / "bonus2_evidence.py"
-    spec = importlib.util.spec_from_file_location("bonus2_evidence", path)
+    path = Path(__file__).resolve().parent.parent / "scripts" / "supplement1_evidence.py"
+    spec = importlib.util.spec_from_file_location("supplement1_evidence", path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module  # dataclass 가 모듈을 찾을 수 있도록 먼저 등록
     spec.loader.exec_module(module)
@@ -505,7 +505,7 @@ def _load_evidence_script():
 
 
 class EvidenceScriptTests(unittest.TestCase):
-    """증빙 스크립트(scripts/bonus2_evidence.py)의 채점·보고서·격리 로직 (네트워크·API 없음)."""
+    """증빙 스크립트(scripts/supplement1_evidence.py)의 채점·보고서·격리 로직 (네트워크·API 없음)."""
 
     @classmethod
     def setUpClass(cls):

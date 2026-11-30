@@ -1,4 +1,6 @@
-# 보너스 과제 3 — 안전 모드(safe-mode) 고도화
+# 추가 보완 사항 2 — 안전 모드(safe-mode) 고도화
+
+> 명칭 안내: 과제 지침이 바뀌어 '보너스 과제 3'이 **'추가 보완 사항 2'** 가 되었습니다. 실행 원본(`raw/`)과 EVIDENCE.md 속 명령·출력은 고치지 않았으므로, 그 안의 `docs/bonus3/` 는 지금의 `docs/supplement2/` 입니다.
 
 > **과제 요구**: safe-mode 에서 마스킹 규칙을 확장하거나(정규표현식 기반), diff 전송 제한 정책(파일/줄 기준)을 조정 가능하게 만든다.
 > **제출(증빙)**: safe-mode 정책(숫자 기준 포함) + safe-mode ON/OFF 결과 차이 비교
@@ -11,7 +13,7 @@
 | [EVIDENCE.md](EVIDENCE.md) | 스크립트가 자동 생성한 상세 증빙: 노출 매트릭스, 전송량, 파일별 결과, 전/후 diff, 정책 출력, 실제 AI 결과 |
 | [ai-gitgen.sample.json](ai-gitgen.sample.json) | 비교에 사용한 사용자 정책 파일 |
 | [raw/](raw/) | 각 실행의 원본 출력(stdout+stderr)과 전송 프롬프트 diff |
-| [../../scripts/bonus3_evidence.py](../../scripts/bonus3_evidence.py) | 증빙 생성 스크립트 (누구나 같은 결과를 재현 가능) |
+| [../../scripts/supplement2_evidence.py](../../scripts/supplement2_evidence.py) | 증빙 생성 스크립트 (누구나 같은 결과를 재현 가능) |
 
 ---
 
@@ -63,7 +65,7 @@
 
 ```bash
 # 1) 적용될 정책 확인 (API 호출 없음) + 특정 문자열이 어떻게 가려지는지 시험
-python main.py policy --safe-mode-config docs/bonus3/ai-gitgen.sample.json --check "담당 EMP-204817 / 프로젝트 FALCON-X"
+python main.py policy --safe-mode-config docs/supplement2/ai-gitgen.sample.json --check "담당 EMP-204817 / 프로젝트 FALCON-X"
 
 # 2) 팀 정책 파일로 실행: 대상 프로젝트 루트에 .ai-gitgen.json 을 두면 자동 적용
 python main.py commit --dry-run
@@ -140,13 +142,13 @@ python main.py commit --max-files 5 --max-lines 120 --max-lines-per-file 30 \
 
 ```bash
 # dry-run 비교만 (API 호출 없음, 비용 0)
-python scripts/bonus3_evidence.py --baseline-ref bef4efd
+python scripts/supplement2_evidence.py --baseline-ref bef4efd
 
 # 실제 AI 결과 비교까지 (API 3회 호출, .env 의 API Key 사용)
-python scripts/bonus3_evidence.py --baseline-ref bef4efd --with-api
+python scripts/supplement2_evidence.py --baseline-ref bef4efd --with-api
 ```
 
-스크립트는 임시 폴더에 가짜 민감정보가 든 샘플 저장소를 만들어 실행하고, 끝나면 지웁니다. 결과는 `docs/bonus3/` 에 씁니다. 사용자의 전역 git 설정(전역 ignore, hook)이 결과에 영향을 주지 않도록 격리합니다. 판정할 수 없는 경우가 있으면 '안전'으로 표시하지 않고 실패합니다(fail-closed). 생성된 문서에 개인 PC 경로가 남으면 역시 실패합니다.
+스크립트는 임시 폴더에 가짜 민감정보가 든 샘플 저장소를 만들어 실행하고, 끝나면 지웁니다. 결과는 `docs/supplement2/` 에 씁니다. 사용자의 전역 git 설정(전역 ignore, hook)이 결과에 영향을 주지 않도록 격리합니다. 판정할 수 없는 경우가 있으면 '안전'으로 표시하지 않고 실패합니다(fail-closed). 생성된 문서에 개인 PC 경로가 남으면 역시 실패합니다.
 
 ## 7. 테스트
 
